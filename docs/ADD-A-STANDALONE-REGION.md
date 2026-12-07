@@ -56,7 +56,7 @@ public class CaseData
 
 ## Step 4: merge it in its own pass
 
-Build a table with one row, using the field names from the schema:
+Build a one-row table for the region. Its columns are the region's fields from the schema:
 
 ```csharp
 public static DataTable BuildCurrentUserTable(List<CaseData> cases)
@@ -69,28 +69,32 @@ public static DataTable BuildCurrentUserTable(List<CaseData> cases)
 }
 ```
 
-Then, in `RunMergeOnDocument`, run each standalone region before the Case/Parties merge:
+Then, in `RunMergeOnDocument`, merge each standalone region on its own, before the Case/Parties merge:
 
 ```csharp
 if (hasCurrentUserRegion)
 {
-    activeStandaloneRegion = CurrentUserRegionName;
+    standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CurrentUserRegionName };
     doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
 }
 if (hasDatesRegion)
 {
-    activeStandaloneRegion = DatesRegionName;
+    standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DatesRegionName };
     doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
 }
-activeStandaloneRegion = null;
+standaloneGroups = null;
 ```
 
 Why the extra code is needed:
 
-- The active standalone-region guard tells the handlers which pass is running. Each handler skips groups that belong to another pass, so merging one standalone region does not clear another region or the Case/Parties data.
+- `standaloneGroups` tells the handlers which group belongs to the pass that is running. Each handler skips groups from other passes, so one region does not clear another or the Case/Parties data.
 - Standalone regions run first. Once a region is merged, it is gone from the document, so the Case/Parties pass never sees it.
 
-To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, region detection, and a separate merge pass. Add the region to `IsStandaloneGroup` so the handlers keep it isolated.
+**Nested regions.** To nest a region inside another (in the sample, `Dates` inside `CurrentUser`), put the child's `BeginGroup` / `EndGroup` inside the parent's markers, and link the two tables in the commands, as shown in `BuildCurrentUserCommands`. This follows the Syncfusion nested mail merge pattern: https://help.syncfusion.com/document-processing/word/word-library/net/mail-merge/mail-merge-for-nested-groups
+
+A child region that has no link in the commands is not given its data, so its fields are prompted for.
+
+To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, a region check, and its own `ExecuteGroup` call in the standalone passes.
 
 ## Step 5: template
 

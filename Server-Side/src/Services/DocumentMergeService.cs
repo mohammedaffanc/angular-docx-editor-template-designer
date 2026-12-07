@@ -66,6 +66,10 @@ namespace EJ2APIServices.Services
 
         public const string DatesRegionName = MergeFieldConfig.DatesRegionName;
 
+        /// <summary>Relation key between the CurrentUser parent and the Dates child.</summary>
+        private const string CurrentUserRelationKey = "CurrentUserId";
+
+
         /// <summary>
         /// Converts the SFDT template serialized by the Angular Document Editor into a
         /// DocIO WordDocument with materialized merge fields.
@@ -254,19 +258,21 @@ namespace EJ2APIServices.Services
             section.AddParagraph().AppendText("Respectfully Submitted,");
             section.AddParagraph().AppendText("Court Administration");
 
-            // ---- Standalone region: the signed-in user (no relation to Case or Parties) ----
+            // ---- CurrentUser region (parent). Dates is nested inside it (child). ----
             section.AddParagraph().AppendField($"BeginGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
             var signer = section.AddParagraph();
             signer.AppendField("CurrentFirstName", FieldType.FieldMergeField);
             signer.AppendText(" ");
             signer.AppendField("CurrentLastName", FieldType.FieldMergeField);
+            section.AddParagraph().AppendField("CurrentEmail", FieldType.FieldMergeField);
+
             section.AddParagraph().AppendField($"BeginGroup:{DatesRegionName}", FieldType.FieldMergeField);
             var datesRegion = section.AddParagraph();
             datesRegion.AppendField("Today", FieldType.FieldMergeField);
             datesRegion.AppendText(" ");
             datesRegion.AppendField("Day5", FieldType.FieldMergeField);
             section.AddParagraph().AppendField($"EndGroup:{DatesRegionName}", FieldType.FieldMergeField);
-            section.AddParagraph().AppendField("CurrentEmail", FieldType.FieldMergeField);
+
             section.AddParagraph().AppendField($"EndGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
             return doc;
         }
@@ -377,29 +383,60 @@ namespace EJ2APIServices.Services
                 || string.Equals(groupName, DatesRegionName, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool ShouldHandleGroup(string groupName, string activeStandaloneRegion)
+        private static bool ShouldHandleGroup(string groupName, HashSet<string> standaloneGroups)
         {
-            if (string.IsNullOrEmpty(activeStandaloneRegion))
+            if (standaloneGroups == null)
             {
                 return !IsStandaloneGroup(groupName);
             }
 
-            return string.Equals(groupName, activeStandaloneRegion, StringComparison.OrdinalIgnoreCase);
+            return standaloneGroups.Contains(groupName ?? "");
         }
 
         /// <summary>
-        /// A standalone region (no relation key): one row with the current user, merged
-        /// with its own ExecuteGroup call. Uses the first selected case's user.
+        /// CurrentUser (parent) and Dates (child) as two one-row tables related by
+        /// CurrentUserId. Used by ExecuteNestedGroup, as in the DocIO nested mail merge docs.
         /// </summary>
-        public static DataTable BuildCurrentUserTable(List<CaseData> cases)
+        public static DataSet BuildCurrentUserDataSet(List<CaseData> cases)
         {
-            var fields = MergeFieldConfig.DataFields(CurrentUserRegionName);
-            var dt = new DataTable(CurrentUserRegionName);
-            foreach (var f in fields) { dt.Columns.Add(f); }
-            dt.Rows.Add(RowValues(null, cases.FirstOrDefault()?.CurrentUser, fields));
-            return dt;
+            var ds = new DataSet();
+
+            var userFields = MergeFieldConfig.DataFields(CurrentUserRegionName);
+            var userTable = new DataTable(CurrentUserRegionName);
+            userTable.Columns.Add(CurrentUserRelationKey);
+            foreach (var f in userFields) { userTable.Columns.Add(f); }
+            userTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.CurrentUser, userFields));
+            ds.Tables.Add(userTable);
+
+            var datesFields = MergeFieldConfig.DataFields(DatesRegionName);
+            var datesTable = new DataTable(DatesRegionName);
+            datesTable.Columns.Add(CurrentUserRelationKey);
+            foreach (var f in datesFields) { datesTable.Columns.Add(f); }
+            datesTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.Dates, datesFields));
+            ds.Tables.Add(datesTable);
+
+            return ds;
         }
 
+        /// <summary>
+        /// Commands for the CurrentUser data set. Dates is added only when the template
+        /// has a Dates region, linked to CurrentUser by CurrentUserId.
+        /// </summary>
+        public static ArrayList BuildCurrentUserCommands(bool includeDates)
+        {
+            var commands = new ArrayList { new DictionaryEntry(CurrentUserRegionName, "") };
+            if (includeDates)
+            {
+                commands.Add(new DictionaryEntry(DatesRegionName,
+                    $"{CurrentUserRelationKey} = %{CurrentUserRegionName}.{CurrentUserRelationKey}%"));
+            }
+            return commands;
+        }
+
+        /// <summary>
+        /// A standalone region (no relation key): one row with the case's dates, merged
+        /// with its own ExecuteGroup call. Uses the first selected case's dates.
+        /// </summary>
         public static DataTable BuildDatesTable(List<CaseData> cases)
         {
             var fields = MergeFieldConfig.DataFields(DatesRegionName);
@@ -602,12 +639,13 @@ namespace EJ2APIServices.Services
             };
 
             // Standalone regions are merged separately from each other and from Case/Parties.
-            string activeStandaloneRegion = null;
+            // null = Case/Parties pass; otherwise the groups of the standalone pass running.
+            HashSet<string> standaloneGroups = null;
 
             doc.MailMerge.BeforeClearField += (sender, args) =>
             {
                 string groupName = args.GroupName ?? "";
-                if (!ShouldHandleGroup(groupName, activeStandaloneRegion))
+                if (!ShouldHandleGroup(groupName, standaloneGroups))
                 {
                     args.ClearField = false;
                     return;
@@ -669,7 +707,7 @@ namespace EJ2APIServices.Services
 
             doc.MailMerge.BeforeClearGroupField += (sender, args) =>
             {
-                if (!ShouldHandleGroup(args.GroupName, activeStandaloneRegion))
+                if (!ShouldHandleGroup(args.GroupName, standaloneGroups))
                 {
                     return;
                 }
@@ -682,20 +720,22 @@ namespace EJ2APIServices.Services
             };
 
             // ---- The actual merge: strategy chosen from the detected regions ----
-            // Standalone regions run separately first so later passes cannot clear them.
+            // Standalone regions run first so later passes cannot clear them.
+            // CurrentUser is merged as a parent with Dates nested inside it (ExecuteNestedGroup).
+            // Dates on its own (no CurrentUser in the template) uses ExecuteGroup.
             if (hasCurrentUserRegion)
             {
-                activeStandaloneRegion = CurrentUserRegionName;
-                doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
+                standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CurrentUserRegionName };
+                if (hasDatesRegion) { standaloneGroups.Add(DatesRegionName); }
+                doc.MailMerge.ExecuteNestedGroup(BuildCurrentUserDataSet(cases), BuildCurrentUserCommands(hasDatesRegion));
             }
-
-            if (hasDatesRegion)
+            else if (hasDatesRegion)
             {
-                activeStandaloneRegion = DatesRegionName;
+                standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DatesRegionName };
                 doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
             }
 
-            activeStandaloneRegion = null;
+            standaloneGroups = null;
 
             if (hasCaseRegion && hasPartiesRegion)
             {
