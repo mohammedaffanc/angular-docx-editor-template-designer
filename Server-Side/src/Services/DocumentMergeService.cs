@@ -66,8 +66,6 @@ namespace EJ2APIServices.Services
 
         public const string DatesRegionName = MergeFieldConfig.DatesRegionName;
 
-        /// <summary>Relation key between the CurrentUser and Dates standalone tables.</summary>
-        private const string CurrentUserRelationKey = "CurrentUserId";
 
         /// <summary>
         /// Converts the SFDT template serialized by the Angular Document Editor into a
@@ -263,14 +261,16 @@ namespace EJ2APIServices.Services
             signer.AppendField("CurrentFirstName", FieldType.FieldMergeField);
             signer.AppendText(" ");
             signer.AppendField("CurrentLastName", FieldType.FieldMergeField);
+            section.AddParagraph().AppendField("CurrentEmail", FieldType.FieldMergeField);
+            section.AddParagraph().AppendField($"EndGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
+
+            // ---- Standalone region: dates (no relation to CurrentUser) ----
             section.AddParagraph().AppendField($"BeginGroup:{DatesRegionName}", FieldType.FieldMergeField);
             var datesRegion = section.AddParagraph();
             datesRegion.AppendField("Today", FieldType.FieldMergeField);
             datesRegion.AppendText(" ");
             datesRegion.AppendField("Day5", FieldType.FieldMergeField);
             section.AddParagraph().AppendField($"EndGroup:{DatesRegionName}", FieldType.FieldMergeField);
-            section.AddParagraph().AppendField("CurrentEmail", FieldType.FieldMergeField);
-            section.AddParagraph().AppendField($"EndGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
             return doc;
         }
 
@@ -391,46 +391,22 @@ namespace EJ2APIServices.Services
         }
 
         /// <summary>
-        /// Standalone region data: the CurrentUser table and, when Dates sits inside
-        /// CurrentUser in the template, the Dates table. Both have one row and are
-        /// related by CurrentUserId, the same way Case and Parties are related.
+        /// A standalone region (no relation key): one row with the current user, merged
+        /// with its own ExecuteGroup call. Uses the first selected case's user.
         /// </summary>
-        public static DataSet BuildCurrentUserDataSet(List<CaseData> cases)
+        public static DataTable BuildCurrentUserTable(List<CaseData> cases)
         {
-            var ds = new DataSet();
-
-            var userFields = MergeFieldConfig.DataFields(CurrentUserRegionName);
-            var userTable = new DataTable(CurrentUserRegionName);
-            userTable.Columns.Add(CurrentUserRelationKey);
-            foreach (var f in userFields) { userTable.Columns.Add(f); }
-            userTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.CurrentUser, userFields));
-            ds.Tables.Add(userTable);
-
-            var datesFields = MergeFieldConfig.DataFields(DatesRegionName);
-            var datesTable = new DataTable(DatesRegionName);
-            datesTable.Columns.Add(CurrentUserRelationKey);
-            foreach (var f in datesFields) { datesTable.Columns.Add(f); }
-            datesTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.Dates, datesFields));
-            ds.Tables.Add(datesTable);
-
-            return ds;
+            var fields = MergeFieldConfig.DataFields(CurrentUserRegionName);
+            var dt = new DataTable(CurrentUserRegionName);
+            foreach (var f in fields) { dt.Columns.Add(f); }
+            dt.Rows.Add(RowValues(null, cases.FirstOrDefault()?.CurrentUser, fields));
+            return dt;
         }
 
         /// <summary>
-        /// Merge commands for the standalone data set. Dates is added only when the
-        /// template has a Dates region.
+        /// A standalone region (no relation key): one row with the case's dates, merged
+        /// with its own ExecuteGroup call. Uses the first selected case's dates.
         /// </summary>
-        public static ArrayList BuildCurrentUserCommands(bool includeDates)
-        {
-            var commands = new ArrayList { new DictionaryEntry(CurrentUserRegionName, "") };
-            if (includeDates)
-            {
-                commands.Add(new DictionaryEntry(DatesRegionName,
-                    $"{CurrentUserRelationKey} = %{CurrentUserRegionName}.{CurrentUserRelationKey}%"));
-            }
-            return commands;
-        }
-
         public static DataTable BuildDatesTable(List<CaseData> cases)
         {
             var fields = MergeFieldConfig.DataFields(DatesRegionName);
@@ -715,17 +691,13 @@ namespace EJ2APIServices.Services
 
             // ---- The actual merge: strategy chosen from the detected regions ----
             // Standalone regions run first so later passes cannot clear them.
-            // CurrentUser and Dates are merged together as parent and child (Dates sits
-            // inside CurrentUser in the template). Dates alone uses its own ExecuteGroup.
+            // Each one is merged on its own with ExecuteGroup.
             if (hasCurrentUserRegion)
             {
                 standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CurrentUserRegionName };
-                if (hasDatesRegion) { standaloneGroups.Add(DatesRegionName); }
-                doc.MailMerge.ExecuteNestedGroup(BuildCurrentUserDataSet(cases), BuildCurrentUserCommands(hasDatesRegion));
+                doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
             }
 
-            // Dates outside CurrentUser is not reached by the nested pass above, so it is
-            // merged on its own here. A Dates region inside CurrentUser is already merged.
             if (hasDatesRegion)
             {
                 standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DatesRegionName };

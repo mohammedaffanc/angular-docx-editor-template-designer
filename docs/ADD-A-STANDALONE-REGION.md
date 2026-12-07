@@ -56,50 +56,43 @@ public class CaseData
 
 ## Step 4: merge it in its own pass
 
-Build a data set with one row per standalone table. The sample has two: `CurrentUser` and `Dates`. They are related by `CurrentUserId`, the same way Case and Parties are related:
+Build a one-row table for the region. Its columns are the region's fields from the schema:
 
 ```csharp
-public static DataSet BuildCurrentUserDataSet(List<CaseData> cases)
+public static DataTable BuildCurrentUserTable(List<CaseData> cases)
 {
-    var ds = new DataSet();
-
-    var userFields = MergeFieldConfig.DataFields(CurrentUserRegionName);
-    var userTable = new DataTable(CurrentUserRegionName);
-    userTable.Columns.Add(CurrentUserRelationKey);
-    foreach (var f in userFields) { userTable.Columns.Add(f); }
-    userTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.CurrentUser, userFields));
-    ds.Tables.Add(userTable);
-
-    var datesFields = MergeFieldConfig.DataFields(DatesRegionName);
-    var datesTable = new DataTable(DatesRegionName);
-    datesTable.Columns.Add(CurrentUserRelationKey);
-    foreach (var f in datesFields) { datesTable.Columns.Add(f); }
-    datesTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.Dates, datesFields));
-    ds.Tables.Add(datesTable);
-
-    return ds;
+    var fields = MergeFieldConfig.DataFields(CurrentUserRegionName);
+    var dt = new DataTable(CurrentUserRegionName);   // table name == region name
+    foreach (var f in fields) { dt.Columns.Add(f); }
+    dt.Rows.Add(RowValues(null, cases.FirstOrDefault()?.CurrentUser, fields));
+    return dt;
 }
 ```
 
-Then, in `RunMergeOnDocument`, merge the standalone data before the Case/Parties merge:
+Then, in `RunMergeOnDocument`, merge each standalone region on its own, before the Case/Parties merge:
 
 ```csharp
 if (hasCurrentUserRegion)
 {
-    standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CurrentUserRegionName, DatesRegionName };
-    doc.MailMerge.ExecuteNestedGroup(BuildCurrentUserDataSet(cases), BuildCurrentUserCommands(hasDatesRegion));
+    standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CurrentUserRegionName };
+    doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
+}
+if (hasDatesRegion)
+{
+    standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DatesRegionName };
+    doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
 }
 standaloneGroups = null;
 ```
 
 Why the extra code is needed:
 
-- `standaloneGroups` tells the handlers which groups belong to the pass that is running. Each handler skips groups from other passes, so one region does not clear another or the Case/Parties data.
+- `standaloneGroups` tells the handlers which group belongs to the pass that is running. Each handler skips groups from other passes, so one region does not clear another or the Case/Parties data.
 - Standalone regions run first. Once a region is merged, it is gone from the document, so the Case/Parties pass never sees it.
 
-**A region nested inside another standalone region** (such as `Dates` inside `CurrentUser`) needs a relation, as shown above. Without it, DocIO has no rows for the inner fields, and the user is prompted for them. In the sample, `Dates` works both inside and outside `CurrentUser`. Inside, it is merged with `CurrentUser` through the relation. Outside, it is merged on its own with `ExecuteGroup`. A new region with no link to `CurrentUser` can use its own `ExecuteGroup` call.
+**Keep standalone regions side by side in the template.** Put each region as its own `BeginGroup` / `EndGroup` block. Do not place one region inside another. A region placed inside another region is not given its own data, so its fields are prompted for.
 
-To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, a region check, and its place in the standalone pass.
+To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, a region check, and its own `ExecuteGroup` call in the standalone passes.
 
 ## Step 5: template
 
