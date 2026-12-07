@@ -97,7 +97,7 @@ Why the extra code is needed:
 - `standaloneGroups` tells the handlers which groups belong to the pass that is running. Each handler skips groups from other passes, so one region does not clear another or the Case/Parties data.
 - Standalone regions run first. Once a region is merged, it is gone from the document, so the Case/Parties pass never sees it.
 
-**A region nested inside another standalone region** (such as `Dates` inside `CurrentUser`) needs a relation, as shown above. Without it, DocIO has no rows for the inner fields, and the user is prompted for them. In the sample, `Dates` must sit inside `CurrentUser` when both are in the template. A new region with no link to `CurrentUser` can use its own `ExecuteGroup` call.
+**A region nested inside another standalone region** (such as `Dates` inside `CurrentUser`) needs a relation, as shown above. Without it, DocIO has no rows for the inner fields, and the user is prompted for them. In the sample, `Dates` works both inside and outside `CurrentUser`. Inside, it is merged with `CurrentUser` through the relation. Outside, it is merged on its own with `ExecuteGroup`. A new region with no link to `CurrentUser` can use its own `ExecuteGroup` call.
 
 To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, a region check, and its place in the standalone pass.
 

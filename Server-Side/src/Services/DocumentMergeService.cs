@@ -723,7 +723,10 @@ namespace EJ2APIServices.Services
                 if (hasDatesRegion) { standaloneGroups.Add(DatesRegionName); }
                 doc.MailMerge.ExecuteNestedGroup(BuildCurrentUserDataSet(cases), BuildCurrentUserCommands(hasDatesRegion));
             }
-            else if (hasDatesRegion)
+
+            // Dates outside CurrentUser is not reached by the nested pass above, so it is
+            // merged on its own here. A Dates region inside CurrentUser is already merged.
+            if (hasDatesRegion)
             {
                 standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DatesRegionName };
                 doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
