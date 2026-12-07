@@ -56,41 +56,50 @@ public class CaseData
 
 ## Step 4: merge it in its own pass
 
-Build a table with one row, using the field names from the schema:
+Build a data set with one row per standalone table. The sample has two: `CurrentUser` and `Dates`. They are related by `CurrentUserId`, the same way Case and Parties are related:
 
 ```csharp
-public static DataTable BuildCurrentUserTable(List<CaseData> cases)
+public static DataSet BuildCurrentUserDataSet(List<CaseData> cases)
 {
-    var fields = MergeFieldConfig.DataFields(CurrentUserRegionName);
-    var dt = new DataTable(CurrentUserRegionName);   // table name == region name
-    foreach (var f in fields) { dt.Columns.Add(f); }
-    dt.Rows.Add(RowValues(null, cases.FirstOrDefault()?.CurrentUser, fields));
-    return dt;
+    var ds = new DataSet();
+
+    var userFields = MergeFieldConfig.DataFields(CurrentUserRegionName);
+    var userTable = new DataTable(CurrentUserRegionName);
+    userTable.Columns.Add(CurrentUserRelationKey);
+    foreach (var f in userFields) { userTable.Columns.Add(f); }
+    userTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.CurrentUser, userFields));
+    ds.Tables.Add(userTable);
+
+    var datesFields = MergeFieldConfig.DataFields(DatesRegionName);
+    var datesTable = new DataTable(DatesRegionName);
+    datesTable.Columns.Add(CurrentUserRelationKey);
+    foreach (var f in datesFields) { datesTable.Columns.Add(f); }
+    datesTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.Dates, datesFields));
+    ds.Tables.Add(datesTable);
+
+    return ds;
 }
 ```
 
-Then, in `RunMergeOnDocument`, run each standalone region before the Case/Parties merge:
+Then, in `RunMergeOnDocument`, merge the standalone data before the Case/Parties merge:
 
 ```csharp
 if (hasCurrentUserRegion)
 {
-    activeStandaloneRegion = CurrentUserRegionName;
-    doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
+    standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CurrentUserRegionName, DatesRegionName };
+    doc.MailMerge.ExecuteNestedGroup(BuildCurrentUserDataSet(cases), BuildCurrentUserCommands(hasDatesRegion));
 }
-if (hasDatesRegion)
-{
-    activeStandaloneRegion = DatesRegionName;
-    doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
-}
-activeStandaloneRegion = null;
+standaloneGroups = null;
 ```
 
 Why the extra code is needed:
 
-- The active standalone-region guard tells the handlers which pass is running. Each handler skips groups that belong to another pass, so merging one standalone region does not clear another region or the Case/Parties data.
+- `standaloneGroups` tells the handlers which groups belong to the pass that is running. Each handler skips groups from other passes, so one region does not clear another or the Case/Parties data.
 - Standalone regions run first. Once a region is merged, it is gone from the document, so the Case/Parties pass never sees it.
 
-To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, region detection, and a separate merge pass. Add the region to `IsStandaloneGroup` so the handlers keep it isolated.
+**A region nested inside another standalone region** (such as `Dates` inside `CurrentUser`) needs a relation, as shown above. Without it, DocIO has no rows for the inner fields, and the user is prompted for them. In the sample, `Dates` must sit inside `CurrentUser` when both are in the template. A new region with no link to `CurrentUser` can use its own `ExecuteGroup` call.
+
+To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, a region check, and its place in the standalone pass.
 
 ## Step 5: template
 
