@@ -90,7 +90,9 @@ Why the extra code is needed:
 - `standaloneGroups` tells the handlers which group belongs to the pass that is running. Each handler skips groups from other passes, so one region does not clear another or the Case/Parties data.
 - Standalone regions run first. Once a region is merged, it is gone from the document, so the Case/Parties pass never sees it.
 
-**Keep standalone regions side by side in the template.** Put each region as its own `BeginGroup` / `EndGroup` block. Do not place one region inside another. A region placed inside another region is not given its own data, so its fields are prompted for.
+**Nested regions.** To nest a region inside another (in the sample, `Dates` inside `CurrentUser`), put the child's `BeginGroup` / `EndGroup` inside the parent's markers, and link the two tables in the commands, as shown in `BuildCurrentUserCommands`. This follows the Syncfusion nested mail merge pattern: https://help.syncfusion.com/document-processing/word/word-library/net/mail-merge/mail-merge-for-nested-groups
+
+A child region that has no link in the commands is not given its data, so its fields are prompted for.
 
 To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, a region check, and its own `ExecuteGroup` call in the standalone passes.
 

@@ -66,6 +66,9 @@ namespace EJ2APIServices.Services
 
         public const string DatesRegionName = MergeFieldConfig.DatesRegionName;
 
+        /// <summary>Relation key between the CurrentUser parent and the Dates child.</summary>
+        private const string CurrentUserRelationKey = "CurrentUserId";
+
 
         /// <summary>
         /// Converts the SFDT template serialized by the Angular Document Editor into a
@@ -255,22 +258,22 @@ namespace EJ2APIServices.Services
             section.AddParagraph().AppendText("Respectfully Submitted,");
             section.AddParagraph().AppendText("Court Administration");
 
-            // ---- Standalone region: the signed-in user (no relation to Case or Parties) ----
+            // ---- CurrentUser region (parent). Dates is nested inside it (child). ----
             section.AddParagraph().AppendField($"BeginGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
             var signer = section.AddParagraph();
             signer.AppendField("CurrentFirstName", FieldType.FieldMergeField);
             signer.AppendText(" ");
             signer.AppendField("CurrentLastName", FieldType.FieldMergeField);
             section.AddParagraph().AppendField("CurrentEmail", FieldType.FieldMergeField);
-            section.AddParagraph().AppendField($"EndGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
 
-            // ---- Standalone region: dates (no relation to CurrentUser) ----
             section.AddParagraph().AppendField($"BeginGroup:{DatesRegionName}", FieldType.FieldMergeField);
             var datesRegion = section.AddParagraph();
             datesRegion.AppendField("Today", FieldType.FieldMergeField);
             datesRegion.AppendText(" ");
             datesRegion.AppendField("Day5", FieldType.FieldMergeField);
             section.AddParagraph().AppendField($"EndGroup:{DatesRegionName}", FieldType.FieldMergeField);
+
+            section.AddParagraph().AppendField($"EndGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
             return doc;
         }
 
@@ -391,16 +394,43 @@ namespace EJ2APIServices.Services
         }
 
         /// <summary>
-        /// A standalone region (no relation key): one row with the current user, merged
-        /// with its own ExecuteGroup call. Uses the first selected case's user.
+        /// CurrentUser (parent) and Dates (child) as two one-row tables related by
+        /// CurrentUserId. Used by ExecuteNestedGroup, as in the DocIO nested mail merge docs.
         /// </summary>
-        public static DataTable BuildCurrentUserTable(List<CaseData> cases)
+        public static DataSet BuildCurrentUserDataSet(List<CaseData> cases)
         {
-            var fields = MergeFieldConfig.DataFields(CurrentUserRegionName);
-            var dt = new DataTable(CurrentUserRegionName);
-            foreach (var f in fields) { dt.Columns.Add(f); }
-            dt.Rows.Add(RowValues(null, cases.FirstOrDefault()?.CurrentUser, fields));
-            return dt;
+            var ds = new DataSet();
+
+            var userFields = MergeFieldConfig.DataFields(CurrentUserRegionName);
+            var userTable = new DataTable(CurrentUserRegionName);
+            userTable.Columns.Add(CurrentUserRelationKey);
+            foreach (var f in userFields) { userTable.Columns.Add(f); }
+            userTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.CurrentUser, userFields));
+            ds.Tables.Add(userTable);
+
+            var datesFields = MergeFieldConfig.DataFields(DatesRegionName);
+            var datesTable = new DataTable(DatesRegionName);
+            datesTable.Columns.Add(CurrentUserRelationKey);
+            foreach (var f in datesFields) { datesTable.Columns.Add(f); }
+            datesTable.Rows.Add(RowValues("1", cases.FirstOrDefault()?.Dates, datesFields));
+            ds.Tables.Add(datesTable);
+
+            return ds;
+        }
+
+        /// <summary>
+        /// Commands for the CurrentUser data set. Dates is added only when the template
+        /// has a Dates region, linked to CurrentUser by CurrentUserId.
+        /// </summary>
+        public static ArrayList BuildCurrentUserCommands(bool includeDates)
+        {
+            var commands = new ArrayList { new DictionaryEntry(CurrentUserRegionName, "") };
+            if (includeDates)
+            {
+                commands.Add(new DictionaryEntry(DatesRegionName,
+                    $"{CurrentUserRelationKey} = %{CurrentUserRegionName}.{CurrentUserRelationKey}%"));
+            }
+            return commands;
         }
 
         /// <summary>
@@ -691,14 +721,15 @@ namespace EJ2APIServices.Services
 
             // ---- The actual merge: strategy chosen from the detected regions ----
             // Standalone regions run first so later passes cannot clear them.
-            // Each one is merged on its own with ExecuteGroup.
+            // CurrentUser is merged as a parent with Dates nested inside it (ExecuteNestedGroup).
+            // Dates on its own (no CurrentUser in the template) uses ExecuteGroup.
             if (hasCurrentUserRegion)
             {
                 standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CurrentUserRegionName };
-                doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
+                if (hasDatesRegion) { standaloneGroups.Add(DatesRegionName); }
+                doc.MailMerge.ExecuteNestedGroup(BuildCurrentUserDataSet(cases), BuildCurrentUserCommands(hasDatesRegion));
             }
-
-            if (hasDatesRegion)
+            else if (hasDatesRegion)
             {
                 standaloneGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DatesRegionName };
                 doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
