@@ -102,6 +102,8 @@ namespace EJ2APIServices.Models
         public const string AttorneyRegion = "Attorneys";
         public const string PartyAttorneyRelationKey = "PartyId";
         public const string CurrentUserRegionName = "CurrentUser";
+        public const string DatesRegionName = "Dates";
+
         public const string YesText = "Yes";
         public const string NoText = "No";
 
@@ -164,12 +166,29 @@ namespace EJ2APIServices.Models
                 },
                 [CurrentUserRegionName] = new Dictionary<string, FieldSchemaEntry>
                 {
-                    ["FirstName"] = new FieldSchemaEntry { Type = FieldTypes.String, Label = "First Name", FromData = true },
-                    ["LastName"] = new FieldSchemaEntry { Type = FieldTypes.String, Label = "Last Name", FromData = true },
-                    ["Email"] = new FieldSchemaEntry { Type = FieldTypes.String, Label = "Email Address", FromData = true }
+                    ["CurrentFirstName"] = new FieldSchemaEntry { Type = FieldTypes.String, Label = "Current First Name", FromData = true },
+                    ["CurrentLastName"] = new FieldSchemaEntry { Type = FieldTypes.String, Label = "Current Last Name", FromData = true },
+                    ["CurrentEmail"] = new FieldSchemaEntry { Type = FieldTypes.String, Label = "Current Email Address", FromData = true }
+                },
+                [DatesRegionName] = new Dictionary<string, FieldSchemaEntry>
+                {
+                    ["Today"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Today", FromData = true },
+                    ["TodayCapitals"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Today - Capitals", FromData = true },
+                    ["Day5"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 5", FromData = true },
+                    ["Day10"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 10", FromData = true },
+                    ["Day15"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 15", FromData = true },
+                    ["Day20"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 20", FromData = true },
+                    ["Day30"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 30", FromData = true },
+                    ["Day40"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 40", FromData = true },
+                    ["Day45"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 45", FromData = true },
+                    ["Day50"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 50", FromData = true },
+                    ["Day60"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 60", FromData = true },
+                    ["Day90"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 90", FromData = true },
+                    ["Day180"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 180", FromData = true },
+                    ["Day365"] = new FieldSchemaEntry { Type = FieldTypes.Date, Label = "Day 365", FromData = true }
                 }
             };
-            }
+        }
 
         /// <summary>Looks a field up by name across all regions; null when it is not in the schema.</summary>
         public static FieldSchemaEntry Find(string fieldName)

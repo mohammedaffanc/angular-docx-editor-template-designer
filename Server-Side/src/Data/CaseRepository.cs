@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using EJ2APIServices.Models;
 
@@ -18,6 +19,7 @@ namespace EJ2APIServices.Data
             {
                 CaseNumber = "2026-CV-001234",
                 CaseCaption = "Smith v. Johnson",
+                Dates = CreateDatesData(),
                 Parties = new List<PartyData>
                 {
                     new PartyData { FirstName = "John", LastName = "Smith", Address = "New York", PartyAttorneys = new List<PartyAttorneyData>
@@ -37,15 +39,16 @@ namespace EJ2APIServices.Data
                 },
                 CurrentUser = new CurrentUserData
                 {
-                    FirstName = "John",
-                    LastName = "Doe",
-                    Email = "john.doe@example.com"
+                    CurrentFirstName = "John",
+                    CurrentLastName = "Doe",
+                    CurrentEmail = "john.doe@example.com"
                 }
             },
             new CaseData
             {
                 CaseNumber = "2026-CV-001237",
                 CaseCaption = "Smith v. Anderson",
+                Dates = CreateDatesData(),
                 Parties = new List<PartyData>
                 {
                     new PartyData { FirstName = "Michael", LastName = "Smith", Address = "Chicago", PartyAttorneys = new List<PartyAttorneyData>
@@ -72,9 +75,9 @@ namespace EJ2APIServices.Data
                 },
                     CurrentUser = new CurrentUserData
                 {
-                    FirstName = "John",
-                    LastName = "Doe",
-                    Email = "john.doe@example.com"
+                    CurrentFirstName = "John",
+                    CurrentLastName = "Doe",
+                    CurrentEmail = "john.doe@example.com"
                 }
             },
             new CaseData
@@ -93,15 +96,40 @@ namespace EJ2APIServices.Data
                 },
                     CurrentUser = new CurrentUserData
                 {
-                    FirstName = "John",
-                    LastName = "Doe",
-                    Email = "john.doe@example.com"
-                }
+                    CurrentFirstName = "John",
+                    CurrentLastName = "Doe",
+                    CurrentEmail = "john.doe@example.com"
+                },
+                Dates = CreateDatesData()
             }
         };
 
         // CaseId is stable for the sample run: index + 1 style ids (101, 102, 103).
         private static int IdFor(CaseData c) => 100 + _cases.IndexOf(c) + 1;
+
+        private static DatesData CreateDatesData()
+        {
+            var today = DateTime.Today;
+            return new DatesData
+            {
+                Today = FormatDate(today),
+                TodayCapitals = FormatDate(today).ToUpperInvariant(),
+                Day5 = FormatDate(today.AddDays(5)),
+                Day10 = FormatDate(today.AddDays(10)),
+                Day15 = FormatDate(today.AddDays(15)),
+                Day20 = FormatDate(today.AddDays(20)),
+                Day30 = FormatDate(today.AddDays(30)),
+                Day40 = FormatDate(today.AddDays(40)),
+                Day45 = FormatDate(today.AddDays(45)),
+                Day50 = FormatDate(today.AddDays(50)),
+                Day60 = FormatDate(today.AddDays(60)),
+                Day90 = FormatDate(today.AddDays(90)),
+                Day180 = FormatDate(today.AddDays(180)),
+                Day365 = FormatDate(today.AddDays(365))
+            };
+        }
+
+        private static string FormatDate(DateTime date) => date.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
 
         /// <summary>Search by keyword over case number and caption. Returns only matching summaries, never parties.</summary>
         public static List<CaseInfo> Search(string keyword)
@@ -130,9 +158,26 @@ namespace EJ2APIServices.Data
                 CaseCaption = c.CaseCaption,
                 CurrentUser = new CurrentUserData
                 {
-                    FirstName = c.CurrentUser.FirstName,
-                    LastName = c.CurrentUser.LastName,
-                    Email = c.CurrentUser.Email
+                    CurrentFirstName = c.CurrentUser.CurrentFirstName,
+                    CurrentLastName = c.CurrentUser.CurrentLastName,
+                    CurrentEmail = c.CurrentUser.CurrentEmail
+                },
+                Dates = new DatesData
+                {
+                    Today = c.Dates.Today,
+                    TodayCapitals = c.Dates.TodayCapitals,
+                    Day5 = c.Dates.Day5,
+                    Day10 = c.Dates.Day10,
+                    Day15 = c.Dates.Day15,
+                    Day20 = c.Dates.Day20,
+                    Day30 = c.Dates.Day30,
+                    Day40 = c.Dates.Day40,
+                    Day45 = c.Dates.Day45,
+                    Day50 = c.Dates.Day50,
+                    Day60 = c.Dates.Day60,
+                    Day90 = c.Dates.Day90,
+                    Day180 = c.Dates.Day180,
+                    Day365 = c.Dates.Day365
                 },
                 Parties = c.Parties.Select(p => new PartyData
                 {

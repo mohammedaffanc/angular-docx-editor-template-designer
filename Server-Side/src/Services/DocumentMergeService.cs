@@ -64,6 +64,8 @@ namespace EJ2APIServices.Services
         /// <summary>Standalone region (no relation to Case or Parties), merged in its own pass.</summary>
         public const string CurrentUserRegionName = MergeFieldConfig.CurrentUserRegionName;
 
+        public const string DatesRegionName = MergeFieldConfig.DatesRegionName;
+
         /// <summary>
         /// Converts the SFDT template serialized by the Angular Document Editor into a
         /// DocIO WordDocument with materialized merge fields.
@@ -255,10 +257,16 @@ namespace EJ2APIServices.Services
             // ---- Standalone region: the signed-in user (no relation to Case or Parties) ----
             section.AddParagraph().AppendField($"BeginGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
             var signer = section.AddParagraph();
-            signer.AppendField("FirstName", FieldType.FieldMergeField);
+            signer.AppendField("CurrentFirstName", FieldType.FieldMergeField);
             signer.AppendText(" ");
-            signer.AppendField("LastName", FieldType.FieldMergeField);
-            section.AddParagraph().AppendField("Email", FieldType.FieldMergeField);
+            signer.AppendField("CurrentLastName", FieldType.FieldMergeField);
+            section.AddParagraph().AppendField($"BeginGroup:{DatesRegionName}", FieldType.FieldMergeField);
+            var datesRegion = section.AddParagraph();
+            datesRegion.AppendField("Today", FieldType.FieldMergeField);
+            datesRegion.AppendText(" ");
+            datesRegion.AppendField("Day5", FieldType.FieldMergeField);
+            section.AddParagraph().AppendField($"EndGroup:{DatesRegionName}", FieldType.FieldMergeField);
+            section.AddParagraph().AppendField("CurrentEmail", FieldType.FieldMergeField);
             section.AddParagraph().AppendField($"EndGroup:{CurrentUserRegionName}", FieldType.FieldMergeField);
             return doc;
         }
@@ -363,9 +371,20 @@ namespace EJ2APIServices.Services
             };
         }
 
-        private static bool IsCurrentUserGroup(string groupName)
+        private static bool IsStandaloneGroup(string groupName)
         {
-            return string.Equals(groupName, CurrentUserRegionName, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(groupName, CurrentUserRegionName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(groupName, DatesRegionName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool ShouldHandleGroup(string groupName, string activeStandaloneRegion)
+        {
+            if (string.IsNullOrEmpty(activeStandaloneRegion))
+            {
+                return !IsStandaloneGroup(groupName);
+            }
+
+            return string.Equals(groupName, activeStandaloneRegion, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -378,6 +397,15 @@ namespace EJ2APIServices.Services
             var dt = new DataTable(CurrentUserRegionName);
             foreach (var f in fields) { dt.Columns.Add(f); }
             dt.Rows.Add(RowValues(null, cases.FirstOrDefault()?.CurrentUser, fields));
+            return dt;
+        }
+
+        public static DataTable BuildDatesTable(List<CaseData> cases)
+        {
+            var fields = MergeFieldConfig.DataFields(DatesRegionName);
+            var dt = new DataTable(DatesRegionName);
+            foreach (var f in fields) { dt.Columns.Add(f); }
+            dt.Rows.Add(RowValues(null, cases.FirstOrDefault()?.Dates, fields));
             return dt;
         }
 
@@ -524,7 +552,10 @@ namespace EJ2APIServices.Services
                 string.Equals(g, CaseRegionName, StringComparison.OrdinalIgnoreCase));
             bool hasPartiesRegion = detectedGroups.Any(g =>
                 string.Equals(g, PartiesRegionName, StringComparison.OrdinalIgnoreCase));
-            bool hasCurrentUserRegion = detectedGroups.Any(IsCurrentUserGroup);
+            bool hasCurrentUserRegion = detectedGroups.Any(g =>
+                string.Equals(g, CurrentUserRegionName, StringComparison.OrdinalIgnoreCase));
+            bool hasDatesRegion = detectedGroups.Any(g =>
+                string.Equals(g, DatesRegionName, StringComparison.OrdinalIgnoreCase));
             Console.WriteLine($"[merge][{label}] detected groups: [{string.Join(", ", detectedGroups)}]");
             Console.WriteLine($"[merge][{label}] detected fields: [{string.Join(", ", detectedFields)}]");
             Console.WriteLine($"[merge][{label}] strategy: {(hasCaseRegion && hasPartiesRegion ? "nested (ExecuteNestedGroup)" : "standard (ExecuteGroup)")}");
@@ -570,14 +601,13 @@ namespace EJ2APIServices.Services
                 }
             };
 
-            // The standalone CurrentUser pass and the Case/Parties pass run one after the
-            // other. Each handler only handles the groups of the pass that is running.
-            bool mergeInCurrentUser = false;
+            // Standalone regions are merged separately from each other and from Case/Parties.
+            string activeStandaloneRegion = null;
 
             doc.MailMerge.BeforeClearField += (sender, args) =>
             {
                 string groupName = args.GroupName ?? "";
-                if (IsCurrentUserGroup(groupName) != mergeInCurrentUser)
+                if (!ShouldHandleGroup(groupName, activeStandaloneRegion))
                 {
                     args.ClearField = false;
                     return;
@@ -639,7 +669,7 @@ namespace EJ2APIServices.Services
 
             doc.MailMerge.BeforeClearGroupField += (sender, args) =>
             {
-                if (IsCurrentUserGroup(args.GroupName) != mergeInCurrentUser)
+                if (!ShouldHandleGroup(args.GroupName, activeStandaloneRegion))
                 {
                     return;
                 }
@@ -652,14 +682,20 @@ namespace EJ2APIServices.Services
             };
 
             // ---- The actual merge: strategy chosen from the detected regions ----
-            // Standalone region first: once it is merged it is gone from the document,
-            // so the Case/Parties pass below never sees it.
+            // Standalone regions run separately first so later passes cannot clear them.
             if (hasCurrentUserRegion)
             {
-                mergeInCurrentUser = true;
+                activeStandaloneRegion = CurrentUserRegionName;
                 doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
-                mergeInCurrentUser = false;
             }
+
+            if (hasDatesRegion)
+            {
+                activeStandaloneRegion = DatesRegionName;
+                doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
+            }
+
+            activeStandaloneRegion = null;
 
             if (hasCaseRegion && hasPartiesRegion)
             {

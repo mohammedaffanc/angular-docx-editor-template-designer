@@ -36,14 +36,33 @@ namespace EJ2APIServices.Models
         public string CaseCaption { get; set; }
         public List<PartyData> Parties { get; set; }
         public CurrentUserData CurrentUser { get; set; }
+        public DatesData Dates { get; set; }
     }
 
 
     public class CurrentUserData
     {
-        public string FirstName { get; set; }
-        public string LastName { get; set; }
-        public string Email { get; set; }
+        public string CurrentFirstName { get; set; }
+        public string CurrentLastName { get; set; }
+        public string CurrentEmail { get; set; }
+    }
+
+    public class DatesData
+    {
+        public string Today { get; set; }
+        public string TodayCapitals { get; set; }
+        public string Day5 { get; set; }
+        public string Day10 { get; set; }
+        public string Day15 { get; set; }
+        public string Day20 { get; set; }
+        public string Day30 { get; set; }
+        public string Day40 { get; set; }
+        public string Day45 { get; set; }
+        public string Day50 { get; set; }
+        public string Day60 { get; set; }
+        public string Day90 { get; set; }
+        public string Day180 { get; set; }
+        public string Day365 { get; set; }
     }
 
     public class  PartyAttorneyData

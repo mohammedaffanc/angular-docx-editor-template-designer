@@ -1,8 +1,8 @@
 # Add a standalone region (a parent object with no relation)
 
 Use this guide when you want a merge region whose data is not linked to the
-`Case` → `Parties` relation. The sample uses `CurrentUser` as the example: one
-row with the signed-in user's first name, last name and email.
+`Case` → `Parties` relation. The sample includes `CurrentUser` (the signed-in
+user's details) and `Dates` (today and dates 5 to 365 days from today).
 
 A standalone region is merged in its own pass, before the Case/Parties pass.
 It needs no relation key.
@@ -17,7 +17,10 @@ It needs no relation key.
 | 4 | `Server-Side/src/Services/DocumentMergeService.cs` | Add a `Build…Table` method and a `Has…` check for your region name, and merge it in its own pass. |
 | 5 | Template | Insert the region in the editor: `BeginGroup:<Region>` … `EndGroup:<Region>` with merge fields inside. |
 
-The sample already has `CurrentUser`. Use it as a model for your own region.
+The sample already has `CurrentUser` and `Dates`. The date fields are `Today`,
+`TodayCapitals`, and `Day5`, `Day10`, `Day15`, `Day20`, `Day30`, `Day40`,
+`Day45`, `Day50`, `Day60`, `Day90`, `Day180`, and `Day365`. All date fields use
+`MM/dd/yyyy` format; `TodayCapitals` matches `Today` because the format is numeric.
 
 ## Step 1: schema
 
@@ -66,34 +69,41 @@ public static DataTable BuildCurrentUserTable(List<CaseData> cases)
 }
 ```
 
-Then, in `RunMergeOnDocument`, run it before the Case/Parties merge:
+Then, in `RunMergeOnDocument`, run each standalone region before the Case/Parties merge:
 
 ```csharp
-bool hasCurrentUserRegion = detectedGroups.Any(IsCurrentUserGroup);
-// ...
 if (hasCurrentUserRegion)
 {
-    mergeInCurrentUser = true;
+    activeStandaloneRegion = CurrentUserRegionName;
     doc.MailMerge.ExecuteGroup(BuildCurrentUserTable(cases));
-    mergeInCurrentUser = false;
 }
+if (hasDatesRegion)
+{
+    activeStandaloneRegion = DatesRegionName;
+    doc.MailMerge.ExecuteGroup(BuildDatesTable(cases));
+}
+activeStandaloneRegion = null;
 ```
 
 Why the extra code is needed:
 
-- `mergeInCurrentUser` tells the handlers which pass is running. Each handler skips groups that belong to the other pass. Without this, the Case/Parties pass would clear the standalone region, and the standalone pass would clear the Case region.
-- The standalone pass runs first. Once its region is merged, it is gone from the document, so the Case/Parties pass never sees it.
+- The active standalone-region guard tells the handlers which pass is running. Each handler skips groups that belong to another pass, so merging one standalone region does not clear another region or the Case/Parties data.
+- Standalone regions run first. Once a region is merged, it is gone from the document, so the Case/Parties pass never sees it.
 
-To add another standalone region, copy this pattern: a constant, a schema entry, a builder, a `Has…` check, and one more `if` block that runs first. Make `IsCurrentUserGroup` check your region name too, or add a second check in the handlers.
+To add another standalone region, copy this pattern: a constant, schema entry, data model, builder, region detection, and a separate merge pass. Add the region to `IsStandaloneGroup` so the handlers keep it isolated.
 
 ## Step 5: template
 
-In the editor, insert the region with the Merge Fields panel's custom region option, or insert these fields:
+In the editor, insert a region with the Merge Fields panel's custom region option, or insert fields like these:
 
 ```
 «BeginGroup:CurrentUser»
 From: «CurrentUser:FirstName» «CurrentUser:LastName» («CurrentUser:Email»)
 «EndGroup:CurrentUser»
+
+«BeginGroup:Dates»
+Date: «Dates:Today»
+«EndGroup:Dates»
 ```
 
 Fields inside the region appear in the Merge Fields panel automatically, because the panel reads the schema.
@@ -108,4 +118,4 @@ Fields inside the region appear in the Merge Fields panel automatically, because
 ## Common mistakes
 
 - Using the same table name for two regions. Each `DataTable` name must be unique in the `DataSet`.
-- Forgetting the `mergeInCurrentUser` guard. The Case/Parties pass then clears the region before it is merged.
+- Forgetting the standalone-region guard. Another merge pass may then clear the region before it is merged.
